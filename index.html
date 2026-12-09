@@ -507,20 +507,29 @@ $('semfoto').onclick = () => {
 
 /* ---------- respostas reunidas ---------- */
 const val = id => $(id).value.trim();
+// Tema tocado sem nada escrito depois sai sem os dois-pontos ("Mais pausas").
+function comTemas(id, temas) {
+  const ls = val(id).split('\n').map(l => l.trimEnd()), abre = l => temas.some(t => l.startsWith(t + ':'));
+  return ls.map((l, i) => {
+    if (!temas.some(t => l === t + ':')) return l;
+    const prox = ls.slice(i + 1).find(m => m.trim());
+    return prox === undefined || abre(prox) ? l.slice(0, -1) : l;
+  }).join('\n');
+}
 function respostas() {
   const lista = [
     [T.orgulho.pergunta, [0, 1].map(i => ({r: T.orgulho.campos[i], v: val('orgulho' + i)}))],
-    [T.mudancas.pergunta, [{v: val('mudancas')}]],
+    [T.mudancas.pergunta, [{v: comTemas('mudancas', T.mudancas.temas)}]],
     [T.sentido.pergunta, [{v: val('sentido')}]],
     [T.metasAno.pergunta, [{v: marcados($('metasano')).join('')}, {r: T.metasAno.campo, v: val('metassinto')}]],
     [T.roda.pergunta, [{roda: true, v: notas.some(n => n !== null) ? T.roda.areas.map((a, i) => `${a}: ${notas[i] ?? 'sem nota'}`).join('\n') : ''}]],
     [T.prioridades.pergunta, [{v: marcados($('prioridades')).join(', ')}, {r: T.prioridades.campo, v: val('porque')}]],
-    [T.rotina.pergunta, [{v: val('rotina')}]],
+    [T.rotina.pergunta, [{v: comTemas('rotina', T.rotina.palavras)}]],
     [T.metas.pergunta, [...$('metas').children].flatMap((m, i) => {
       const nome = m.querySelector('.nome').value.trim(), passos = m.querySelector('textarea').value.trim();
       const tipo = marcados(m).join(''), pode = m.querySelector('[type=checkbox]').checked;
       if (!nome && !passos && !tipo && !pode) return [];
-      return [{r: `Meta ${i + 1}${tipo ? ` (${tipo.toLowerCase()})` : ''}`, v: nome || 'Sem nome'}, {r: T.metas.passos, v: passos}, ...(pode ? [{v: '✓ ' + T.metas.possivel}] : [])];
+      return [{inicio: true, r: `Meta ${i + 1}${tipo ? ` (${tipo.toLowerCase()})` : ''}`, v: nome || 'Sem nome'}, {r: T.metas.passos, v: passos}, ...(pode ? [{v: '✓ ' + T.metas.possivel}] : [])];
     })],
     [T.momento.pergunta, [...(foto && !semFoto ? [{foto, v: val('legenda') || ' '}] : []), {r: T.momento.campo, v: val('momento')}]]
   ];
@@ -602,13 +611,29 @@ async function gerarPDF() {
   escrever(data, L - M - x.measureText(data).width, y + 48, 'Questrial', 22, '#3c6357');
   y += 90;
 
+  // Altura de uma meta inteira, para ela não ficar dividida entre duas páginas.
+  const linhas = (s, f, tam) => { x.font = fonte(f, tam); return quebrar(s, L - 2 * M).length; };
+  const alturaMeta = (bs, i) => {
+    let h = 8;
+    for (let j = i; j < bs.length && (j === i || !bs[j].inicio); j++)
+      h += (bs[j].r ? 10 + 34 * linhas(bs[j].r, 'Questrial', 21) : 0) + 40 * linhas(bs[j].v, 'Questrial', 25) + 8;
+    return h;
+  };
+  const PAGINA = A - 130 - 185;
+
   for (const p of respostas()) {
-    cabe(p.blocos.some(b => b.roda) ? 560 : p.blocos.some(b => b.foto) ? 820 : 260);
+    let min = p.blocos.some(b => b.roda) ? 560 : p.blocos.some(b => b.foto) ? 820 : 260;
+    if (p.blocos[0]?.inicio) {
+      const h = 96 + 46 * linhas(p.pergunta, 'Gilda Display', 33) + alturaMeta(p.blocos, 0);
+      if (h <= PAGINA) min = h;
+    }
+    cabe(min);
     y += 34; x.fillStyle = '#B8D8C0'; x.fillRect(M, y, 90, 1.5); y += 22;
     texto(`Parte ${p.n}`, 'Questrial', 20, '#3E9278', 32);
     texto(p.pergunta, 'Gilda Display', 33, '#206752', 46); y += 8;
     if (!p.blocos.length) texto('Sem resposta', 'Questrial', 24, '#5d7d72', 38);
-    for (const b of p.blocos) {
+    for (const [i, b] of p.blocos.entries()) {
+      if (b.inicio) { const h = alturaMeta(p.blocos, i); if (h <= PAGINA) cabe(h); }
       if (b.roda) { desenharRoda(); continue; }
       if (b.foto) { desenharFoto(b); continue; }
       if (b.r) { cabe(100); y += 10; texto(b.r, 'Questrial', 21, '#3E7565', 34); }
