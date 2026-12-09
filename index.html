@@ -82,11 +82,11 @@ h2{font:400 22px/1.35 'Gilda Display',serif;color:var(--verde);margin:0 0 12px}
 .respira .botao{height:44px;padding:0;display:block;width:100%}
 
 /* roda */
-.roda{display:block;width:min(300px,100%);margin:0 auto 18px;touch-action:none;cursor:pointer;user-select:none;-webkit-user-select:none}
+.roda{display:block;width:min(300px,100%);margin:0 auto 18px;touch-action:manipulation;cursor:pointer;user-select:none;-webkit-user-select:none}
 .areas{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}
 .area{font-size:15px}
 .area div{display:flex;justify-content:space-between}
-.area input{-webkit-appearance:none;appearance:none;display:block;width:100%;height:28px;margin:0;background:none;cursor:pointer}
+.area input{-webkit-appearance:none;appearance:none;display:block;width:100%;height:28px;margin:0;background:none;cursor:pointer;touch-action:pan-y}
 .area input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--verde) var(--p,0%),var(--suave) var(--p,0%))}
 .area input::-moz-range-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--verde) var(--p,0%),var(--suave) var(--p,0%))}
 .area input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;background:var(--verde);border:0}
@@ -232,7 +232,7 @@ const TEXTOS = {
   },
   roda: {
     pergunta: 'Como foi a atenção que você deu a cada área da sua vida?',
-    detalhe: 'Pinte cada fatia. Perto do centro é pouca, na borda é muita. Se preferir, use as barras.',
+    detalhe: 'Toque em cada fatia para pintar. Perto do centro é pouca, na borda é muita. Se preferir, use as barras.',
     areas: ['Profissional', 'Vida pessoal', 'Família', 'Relações sociais', 'Lazer', 'Espiritualidade', 'Saúde', 'Vida amorosa']
   },
   prioridades: {
@@ -311,7 +311,7 @@ $('palco').innerHTML = [
   parte(9, T.momento.pergunta, T.momento.detalhe, `<div class="lembranca" id="lembranca"><div id="comfoto"><div class="polaroid"><button type="button" class="quadro" id="quadro">Toque para adicionar sua foto</button><input type="text" id="legenda" maxlength="40" placeholder="sua legenda" aria-label="Legenda da foto"></div><input type="file" id="arquivo" accept="image/*" hidden><div class="fotoacoes" id="fotoacoes" hidden><button type="button" class="link" id="trocar">Trocar foto</button><button type="button" class="link" id="remover">Remover</button></div><p class="erro" id="fotoerro" role="alert" hidden></p></div><div>${campo('momento', T.momento.campo)}<button type="button" class="link" id="semfoto">Prefiro descrever com palavras</button><p class="dica" id="fotopriv" style="margin-top:6px">${T.momento.privacidade}</p></div></div>`),
 
   `<section class="meio fechar" hidden><div class="centro"><div class="rotulo">${T.fechamento.rotulo}</div><h1 tabindex="-1" class="mao" style="font-family:Allura,cursive;font-size:72px;line-height:1.1;margin:18px 0 22px">${T.fechamento.titulo}</h1>${T.fechamento.paragrafos.map(p => `<p>${p}</p>`).join('')}<div class="fio"></div><div class="mao" style="font-size:38px">${T.fechamento.assinatura}</div></div>
-   <div class="cartao"><h2>Como me enviar suas respostas</h2><ol class="passos" id="passos"></ol><div class="acoes"><button type="button" class="botao escuro" id="enviar" disabled>Preparando o PDF...</button><button type="button" class="botao vazado" id="rever">Rever respostas</button></div><p id="estado" role="status"></p></div></section>`
+   <div class="cartao"><h2>Como me enviar suas respostas</h2><ol class="passos" id="passos"></ol><div class="acoes"><button type="button" class="botao escuro" id="enviar" disabled>Preparando o PDF...</button><button type="button" class="botao vazado" id="baixar" hidden>Baixar PDF</button><button type="button" class="botao vazado" id="rever">Rever respostas</button></div><p id="estado" role="status"></p></div></section>`
 ].join('');
 
 $('marca').textContent = T.marca;
@@ -418,11 +418,17 @@ function darNota(i, v) {
   notas[i] = v;
   const a = ponto(v * 10, i * PASSO), b = ponto(v * 10, (i + 1) * PASSO);
   $('roda').querySelectorAll('.fatia')[i].setAttribute('d', v ? `M0,0L${a}A${v * 10},${v * 10} 0 0 1 ${b}Z` : '');
-  $('area' + i).value = v; $('area' + i).style.setProperty('--p', v * 10 + '%');
-  $('nota' + i).textContent = v;
+  $('area' + i).value = v ?? 0; $('area' + i).style.setProperty('--p', v * 10 + '%');
+  $('nota' + i).textContent = v ?? '–';
 }
-notas.forEach((_, i) => $('area' + i).addEventListener('input', e => darNota(i, +e.target.value)));
-let fatiaAtiva = null;
+notas.forEach((_, i) => {
+  const b = $('area' + i); let antes = null;
+  b.addEventListener('input', () => darNota(i, +b.value));
+  /* Se o toque na barra virou rolagem da página, a nota volta a ser a que estava. */
+  b.addEventListener('pointerdown', () => antes = notas[i]);
+  b.addEventListener('pointercancel', () => { const v = antes; darNota(i, v); setTimeout(() => darNota(i, v)); });
+});
+let fatiaAtiva = null, dedo = false;
 function pintarFatia(e) {
   const q = $('roda').getBoundingClientRect(), k = 248 / q.width;
   const x = (e.clientX - q.left) * k - 124, y = (e.clientY - q.top) * k - 124, r = Math.hypot(x, y);
@@ -432,9 +438,11 @@ function pintarFatia(e) {
   }
   darNota(fatiaAtiva, r < 5 ? 0 : Math.min(10, Math.ceil(r / 10)));
 }
-$('roda').addEventListener('pointerdown', e => { fatiaAtiva = null; pintarFatia(e); if (fatiaAtiva !== null) try { $('roda').setPointerCapture(e.pointerId); } catch {} });
+/* Com o dedo, só o toque dá a nota: arrastar precisa rolar a página. Com o mouse, dá para arrastar. */
+$('roda').addEventListener('pointerdown', e => { fatiaAtiva = null; dedo = e.pointerType !== 'mouse'; if (dedo) return; pintarFatia(e); if (fatiaAtiva !== null) try { $('roda').setPointerCapture(e.pointerId); } catch {} });
 $('roda').addEventListener('pointermove', e => { if (fatiaAtiva !== null) pintarFatia(e); });
 ['pointerup', 'pointercancel'].forEach(t => $('roda').addEventListener(t, () => fatiaAtiva = null));
+$('roda').addEventListener('click', e => { if (dedo) { pintarFatia(e); fatiaAtiva = null; } });
 function notasNasPrioridades() {
   $('prioridades').querySelectorAll('button').forEach((b, i) => b.querySelector('span').textContent = notas[i] === null ? '' : ' · ' + notas[i]);
 }
@@ -684,15 +692,15 @@ function passos(lista) { $('passos').innerHTML = lista.map(t => `<li>${t}</li>`)
 const FECHE = 'Só feche esta página depois de enviar, porque as respostas não ficam salvas aqui.';
 async function prepararPDF() {
   const b = $('enviar'), minha = vez;
-  pdf = null; b.disabled = true; b.textContent = 'Preparando o PDF...'; $('estado').textContent = '';
+  pdf = null; b.disabled = true; $('baixar').hidden = true; b.textContent = 'Preparando o PDF...'; $('estado').textContent = '';
   if (!$('passos').children.length) passos(['Espere um instante enquanto o seu PDF fica pronto.', 'Escolha a nossa conversa e envie.', FECHE]);
   try {
     const novo = await gerarPDF();
     if (minha !== vez) return;
     pdf = novo;
     if (compartilha()) {
-      b.textContent = 'Enviar PDF';
-      passos(['Toque em <b>Enviar PDF</b>. Suas respostas ficam reunidas em um só arquivo.', 'Escolha a nossa conversa e envie.', FECHE]);
+      b.textContent = 'Enviar PDF'; $('baixar').hidden = false;
+      passos(['Toque em <b>Enviar PDF</b>. Suas respostas ficam reunidas em um só arquivo.', 'Escolha a nossa conversa e envie.', 'Se quiser guardar uma cópia, toque em <b>Baixar PDF</b>.', FECHE]);
     } else {
       b.textContent = 'Baixar PDF';
       passos(['Clique em <b>Baixar PDF</b>. Suas respostas ficam reunidas em um só arquivo.', 'Abra a nossa conversa e anexe o arquivo que você baixou.', FECHE]);
@@ -707,8 +715,9 @@ async function prepararPDF() {
 function baixar() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = pdf.name;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  $('estado').textContent = 'PDF baixado. Agora é só anexar na nossa conversa.';
+  $('estado').textContent = compartilha() ? 'A sua cópia fica nos downloads do celular. Para me mandar, toque em Enviar PDF.' : 'PDF baixado. Agora é só anexar na nossa conversa.';
 }
+$('baixar').onclick = () => { if (pdf) baixar(); };
 $('enviar').onclick = async () => {
   if (!pdf) return prepararPDF();
   if (!compartilha()) return baixar();
